@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>三角洲行动 - 索敌扫描版</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0a0f0a;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            font-family: 'Courier New', 'PingFang SC', monospace;
+            color: #c5d4b0;
+            user-select: none;
+            overflow: hidden;
+        }
+        #game-container {
+            position: relative;
+            border: 3px solid #5a7a3a;
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(80, 160, 40, 0.3), inset 0 0 20px rgba(0, 0, 0, 0.5);
+        }
+        canvas {
+            display: block;
+            background: #1e2c18;
+            border-radius: 7px;
+            cursor: crosshair;
+        }
+        .hud {
+            width: 860px;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 16px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 10px 24px;
+            border-radius: 8px;
+            border: 1px solid #4a6830;
+            backdrop-filter: blur(4px);
+        }
+        .hud .left-group {
+            display: flex;
+            gap: 30px;
+            align-items: center;
+        }
+        .hud .stat {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: bold;
+        }
+        .hud .stat .icon {
+            font-size: 20px;
+        }
+        .hud .stat .val {
+            font-size: 22px;
+            color: #d4ff9e;
+            min-width: 40px;
+            text-align: center;
+            transition: color 0.3s;
+        }
+        .hud .stat .val.danger {
+            color: #ff5252;
+            animation: pulse 0.6s ease-in-out infinite;
+        }
+        @keyframes pulse {
+            0%,
+            100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.4;
+            }
+        }
+        .shield-indicator {
+            color: #64b5f6;
+            font-size: 14px;
+            margin-left: 4px;
+        }
+        #scan-cooldown-bar {
+            width: 120px;
+            height: 14px;
+            background: #2a3d20;
+            border-radius: 7px;
+            overflow: hidden;
+            border: 1px solid #4a6830;
+        }
+        #scan-cooldown-fill {
+            height: 100%;
+            width: 100%;
+            background: #00bcd4;
+            transition: width 0.1s linear;
+            border-radius: 7px;
+        }
+        #restart-btn {
+            background: #3a5025;
+            border: 2px solid #6b9a3a;
+            color: #d4edc9;
+            padding: 8px 22px;
+            border-radius: 20px;
+            font-size: 15px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s;
+            letter-spacing: 1px;
+            font-family: inherit;
+        }
+        #restart-btn:hover {
+            background: #4d6b32;
+            border-color: #8bc34a;
+            box-shadow: 0 0 12px rgba(139, 195, 74, 0.4);
+        }
+        .controls-hint {
+            margin-top: 10px;
+            font-size: 13px;
+            color: #7a8f65;
+            text-align: center;
+            line-height: 1.8;
+        }
+        .controls-hint strong {
+            color: #c5ff7e;
+        }
+        .container-legend {
+            display: flex;
+            gap: 20px;
+            justify-content: center;
+            margin-top: 4px;
+            font-size: 12px;
+        }
+        .container-legend span {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .legend-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            display: inline-block;
+        }
+    </style>
+</head>
+<body>
+    <div class="hud">
+        <div class="left-group">
+            <div class="stat">
+                <span class="icon">❤️</span>
+                <span class="val" id="health-display">100</span>
+                <span style="font-size:12px;color:#aaa;">HP</span>
+            </div>
+            <div class="stat">
+                <span class="icon">🛡️</span>
+                <span class="val" id="shield-display" style="color:#64b5f6;">0</span>
+                <span style="font-size:12px;color:#aaa;">护盾</span>
+            </div>
+            <div class="stat">
+                <span class="icon">🎯</span>
+                <span class="val" id="score-display">0</span>
+                <span style="font-size:12px;color:#aaa;">击杀</span>
+            </div>
+            <div class="stat">
+                <span class="icon">📦</span>
+                <span class="val" id="crate-display" style="color:#ffb74d;">0</span>
+                <span style="font-size:12px;color:#aaa;">拾取</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+                <span style="font-size:12px;color:#00bcd4;">📡 扫描</span>
+                <div id="scan-cooldown-bar">
+                    <div id="scan-cooldown-fill"></div>
+                </div>
+                <span style="font-size:12px;color:#aaa;">Q</span>
+            </div>
+        </div>
+        <button id="restart-btn">🔄 重新部署</button>
+    </div>
+    <div id="game-container">
+        <canvas id="gameCanvas" width="860" height="540"></canvas>
+    </div>
+    <div class="controls-hint">
+        <strong>WASD / 方向键</strong> 移动 &nbsp;|&nbsp; <strong>鼠标移动</strong> 瞄准 &nbsp;|&nbsp; <strong>鼠标左键</strong> 射击 &nbsp;|&nbsp; <strong>E</strong> 拾取容器<br>
+        <strong style="color:#00bcd4;">Q 键</strong> 📡 索敌扫描 —— 标记150m内所有敌人和物资（冷却9秒）
+    </div>
+    <div class="container-legend">
+        <span><span class="legend-dot" style="background:#4caf50;"></span> 🏥 医疗包</span>
+        <span><span class="legend-dot" style="background:#ff9800;"></span> 🔫 弹药箱</span>
+        <span><span class="legend-dot" style="background:#2196f3;"></span> 🛡️ 护甲箱</span>
+        <span><span class="legend-dot" style="background:#f44336;"></span> 💣 高爆弹</span>
+    </div>
+
+    <script>
+        (function() {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const healthDisplay = document.getElementById('health-display');
+            const shieldDisplay = document.getElementById('shield-display');
+            const scoreDisplay = document.getElementById('score-display');
+            const crateDisplay = document.getElementById('crate-display');
+            const scanCooldownFill = document.getElementById('scan-cooldown-fill');
+            const restartBtn = document.getElementById('restart-btn');
+
+            // ========== 游戏状态 ==========
+            let gameOver = false;
+            let gamePaused = false;
+            let score = 0;
+            let playerHealth = 100;
+            const playerMaxHealth = 100;
+            let playerShield = 0;
+            const playerMaxShield = 100;
+            let cratePickups = 0;
+            let lastShotTime = 0;
+            let SHOT_COOLDOWN = 220;
+            let rapidFireTimer = 0;
+            let explosiveRounds = 0;
+            const RAPID_FIRE_DURATION = 480;
+            const EXPLOSIVE_ROUNDS_COUNT = 5;
+
+            // 🆕 扫描系统
+            let scanActive = false;
+            let scanTimer = 0;
+            const SCAN_DURATION = 480; // 8秒标记持续时间
+            const SCAN_RADIUS = 150;
+            const SCAN_COOLDOWN = 540; // 9秒冷却
+            let scanCooldownRemaining = 0;
+            let scanPulseRadius = 0;
+            let scanPulseAlpha = 0;
+            let scannedEnemies = new Set(); // 记录被扫描标记的敌人ID
+            let scannedCrates = new Set();
+
+            // 鼠标状态
+            let mouseX = 0,
+                mouseY = 0;
+            let mouseDown = false;
+
+            // 玩家
+            const player = {
+                x: 430,
+                y: 270,
+                radius: 20,
+                speed: 3.8,
+                color: '#4caf50'
+            };
+
+            // 动态实体
+            let bullets = [];
+            let enemies = [];
+            let crates = [];
+            let particles = [];
+            let screenShake = 0;
+            let enemyIdCounter = 0;
+
+            const keys = {
+                w: false,
+                a: false,
+                s: false,
+                d: false,
+                ArrowUp: false,
+                ArrowLeft: false,
+                ArrowDown: false,
+                ArrowRight: false
+            };
+
+            // ========== UI 更新 ==========
+            function updateUI() {
+                const hp = Math.max(0, playerHealth);
+                healthDisplay.textContent = hp;
+                if (hp <= 25) {
+                    healthDisplay.classList.add('danger');
+                } else {
+                    healthDisplay.classList.remove('danger');
+                }
+                shieldDisplay.textContent = Math.max(0, Math.floor(playerShield));
+                scoreDisplay.textContent = score;
+                crateDisplay.textContent = cratePickups;
+                // 扫描冷却条
+                const ratio = scanCooldownRemaining / SCAN_COOLDOWN;
+                scanCooldownFill.style.width = (ratio * 100) + '%';
+                if (scanCooldownRemaining <= 0) {
+                    scanCooldownFill.style.background = '#00bcd4';
+                } else {
+                    scanCooldownFill.style.background = '#546e7a';
+                }
+            }
+
+            // ========== 🆕 索敌扫描 ==========
+            function activateScan() {
+                if (scanCooldownRemaining > 0 || gameOver) return;
+                scanActive = true;
+                scanTimer = SCAN_DURATION;
+                scanPulseRadius = 0;
+                scanPulseAlpha = 0.9;
+                scanCooldownRemaining = SCAN_COOLDOWN;
+                scannedEnemies.clear();
+                scannedCrates.clear();
+
+                // 标记范围内的敌人
+                for (const e of enemies) {
+                    const dx = player.x - e.x;
+                    const dy = player.y - e.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < SCAN_RADIUS) {
+                        scannedEnemies.add(e.id);
+                    }
+                }
+                // 标记范围内的容器
+                for (const c of crates) {
+                    const dx = player.x - c.x;
+                    const dy = player.y - c.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < SCAN_RADIUS) {
+                        scannedCrates.add(c);
+                    }
+                }
+
+                // 扫描脉冲特效
+                screenShake = 3;
+                addParticles(player.x, player.y, '#00bcd4', 25);
+                updateUI();
+            }
+
+            // ========== 玩家移动 ==========
+            function movePlayer() {
+                let dx = 0,
+                    dy = 0;
+                if (keys.w || keys.ArrowUp) dy -= 1;
+                if (keys.s || keys.ArrowDown) dy += 1;
+                if (keys.a || keys.ArrowLeft) dx -= 1;
+                if (keys.d || keys.ArrowRight) dx += 1;
+                if (dx !== 0 || dy !== 0) {
+                    const len = Math.sqrt(dx * dx + dy * dy);
+                    dx = (dx / len) * player.speed;
+                    dy = (dy / len) * player.speed;
+                }
+                player.x += dx;
+                player.y += dy;
+                player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
+                player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
+            }
+
+            function shoot() {
+                const now = Date.now();
+                const cooldown = rapidFireTimer > 0 ? SHOT_COOLDOWN / 2.5 : SHOT_COOLDOWN;
+                if (now - lastShotTime < cooldown) return;
+                lastShotTime = now;
+                const angle = Math.atan2(mouseY - player.y, mouseX - player.x);
+                const bulletSpeed = 9;
+                const isExplosive = explosiveRounds > 0;
+                if (isExplosive) explosiveRounds--;
+                bullets.push({
+                    x: player.x,
+                    y: player.y,
+                    vx: Math.cos(angle) * bulletSpeed,
+                    vy: Math.sin(angle) * bulletSpeed,
+                    radius: isExplosive ? 6 : 4,
+                    color: isExplosive ? '#ff5252' : '#ffeb3b',
+                    explosive: isExplosive,
+                    trail: []
+                });
+            }
+
+            // ========== 物资容器系统 ==========
+            const CRATE_TYPES = {
+                health: { name: '医疗包', icon: '🏥', color: '#4caf50', glowColor: '#81c784', radius: 18, effect: 'heal',
+                    value: 25 },
+                ammo: { name: '弹药箱', icon: '🔫', color: '#ff9800', glowColor: '#ffb74d', radius: 16,
+                effect: 'rapidFire', value: RAPID_FIRE_DURATION },
+                shield: { name: '护甲箱', icon: '🛡️', color: '#2196f3', glowColor: '#64b5f6', radius: 17, effect: 'shield',
+                    value: 50 },
+                explosive: { name: '高爆弹', icon: '💣', color: '#f44336', glowColor: '#ef5350', radius: 15,
+                    effect: 'explosiveRounds', value: EXPLOSIVE_ROUNDS_COUNT }
+            };
+
+            function spawnCrate() {
+                if (gameOver || crates.length >= 5) return;
+                const types = Object.keys(CRATE_TYPES);
+                const typeKey = types[Math.floor(Math.random() * types.length)];
+                const typeData = CRATE_TYPES[typeKey];
+                const margin = 50;
+                const x = margin + Math.random() * (canvas.width - margin * 2);
+                const y = margin + Math.random() * (canvas.height - margin * 2);
+                crates.push({
+                    x,
+                    y,
+                    type: typeKey,
+                    data: typeData,
+                    bobOffset: Math.random() * Math.PI * 2,
+                    spawnTime: Date.now(),
+                    lifetime: 18000
+                });
+            }
+
+            function pickUpCrate(crateIndex) {
+                const crate = crates[crateIndex];
+                const data = crate.data;
+                switch (data.effect) {
+                    case 'heal':
+                        playerHealth = Math.min(playerMaxHealth, playerHealth + data.value);
+                        addParticles(crate.x, crate.y, '#4caf50', 15);
+                        screenShake = 2;
+                        break;
+                    case 'rapidFire':
+                        rapidFireTimer = data.value;
+                        addParticles(crate.x, crate.y, '#ff9800', 15);
+                        screenShake = 3;
+                        break;
+                    case 'shield':
+                        playerShield = Math.min(playerMaxShield, playerShield + data.value);
+                        addParticles(crate.x, crate.y, '#2196f3', 15);
+                        screenShake = 2;
+                        break;
+                    case 'explosiveRounds':
+                        explosiveRounds += data.value;
+                        addParticles(crate.x, crate.y, '#f44336', 15);
+                        screenShake = 4;
+                        break;
+                }
+                cratePickups++;
+                scannedCrates.delete(crate);
+                crates.splice(crateIndex, 1);
+                updateUI();
+            }
+
+            function checkPlayerCrateCollision() {
+                for (let i = crates.length - 1; i >= 0; i--) {
+                    const c = crates[i];
+                    const dx = player.x - c.x;
+                    const dy = player.y - c.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    const pickupRange = player.radius + c.data.radius + 8;
+                    if (dist < pickupRange) {
+                        pickUpCrate(i);
+                        return;
+                    }
+                }
+            }
+
+            function manualPickup() {
+                let closestIdx = -1;
+                let closestDist = 80;
+                for (let i = 0; i < crates.length; i++) {
+                    const c = crates[i];
+                    const dx = player.x - c.x;
+                    const dy = player.y - c.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist < closestDist) {
+                        closestDist = dist;
+                        closestIdx = i;
+                    }
+                }
+                if (closestIdx >= 0) pickUpCrate(closestIdx);
+            }
+
+            // ========== 敌人系统 ==========
+            function spawnEnemy() {
+                if (gameOver || enemies.length >= 10) return;
+                const side = Math.floor(Math.random() * 4);
+                let x, y;
+                const margin = 35;
+                switch (side) {
+                    case 0:
+                        x = Math.random() * canvas.width;
+                        y = -margin;
+                        break;
+                    case 1:
+                        x = canvas.width + margin;
+                        y = Math.random() * canvas.height;
+                        break;
+                    case 2:
+                        x = Math.random() * canvas.width;
+                        y = canvas.height + margin;
+                        break;
+                    case 3:
+                        x = -margin;
+                        y = Math.random() * canvas.height;
+                        break;
+                }
+                const difficultyFactor = Math.min(score / 40, 3);
+                const e = {
+                    id: ++enemyIdCounter,
+                    x,
+                    y,
+                    radius: 15 + Math.random() * 4,
+                    speed: 1.3 + Math.random() * 1.5 + difficultyFactor * 0.4,
+                    color: '#e53935',
+                    health: 1,
+                    isElite: Math.random() < 0.15 + difficultyFactor * 0.05
+                };
+                if (e.isElite) {
+                    e.radius += 6;
+                    e.health = 2;
+                    e.color = '#ff1744';
+                    e.speed *= 0.85;
+                }
+                enemies.push(e);
+            }
+
+            function addParticles(x, y, color, count = 8) {
+                for (let i = 0; i < count; i++) {
+                    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.6;
+                    const speed = 2 + Math.random() * 5;
+                    particles.push({
+                        x,
+                        y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        life: 12 + Math.floor(Math.random() * 16),
+                        color,
+                        size: 2 + Math.random() * 3
+                    });
+                }
+            }
+
+            function updateBullets() {
+                for (let i = bullets.length - 1; i >= 0; i--) {
+                    const b = bullets[i];
+                    b.x += b.vx;
+                    b.y += b.vy;
+                    b.trail.push({ x: b.x, y: b.y, life: 6 });
+                    if (b.trail.length > 8) b.trail.shift();
+                    for (let t of b.trail) t.life--;
+                    if (b.x < -20 || b.x > canvas.width + 20 || b.y < -20 || b.y > canvas.height + 20) {
+                        bullets.splice(i, 1);
+                    }
+                }
+            }
+
+            function updateEnemies() {
+                for (let i = enemies.length - 1; i >= 0; i--) {
+                    const e = enemies[i];
+                    const dx = player.x - e.x;
+                    const dy = player.y - e.y;
+                    const dist = Math.sqrt(dx * dx + dy * dy);
+                    if (dist > 0.5) {
+                        e.x += (dx / dist) * e.speed;
+                        e.y += (dy / dist) * e.speed;
+                    }
+                    let enemyRemoved = false;
+                    for (let j = bullets.length - 1; j >= 0; j--) {
+                        const b = bullets[j];
+                        const bdx = b.x - e.x;
+                        const bdy = b.y - e.y;
+                        const bdist = Math.sqrt(bdx * bdx + bdy * bdy);
+                        if (bdist < e.radius + b.radius) {
+                            e.health--;
+                            if (e.health <= 0) {
+                                addParticles(e.x, e.y, e.color, 12);
+                                scannedEnemies.delete(e.id);
+                                enemies.splice(i, 1);
+                                score++;
+                                enemyRemoved = true;
+                                if (b.explosive) {
+                                    screenShake = 6;
+                                    addParticles(b.x, b.y, '#ff5252', 20);
+                                    for (let k = enemies.length - 1; k >= 0; k--) {
+                                        const ek = enemies[k];
+                                        const edx = b.x - ek.x;
+                                        const edy = b.y - ek.y;
+                                        const edist = Math.sqrt(edx * edx + edy * edy);
+                                        if (edist < 80) {
+                                            ek.health--;
+                                            addParticles(ek.x, ek.y, '#ff8a80', 6);
+                                            if (ek.health <= 0) {
+                                                addParticles(ek.x, ek.y, ek.color, 10);
+                                                scannedEnemies.delete(ek.id);
+                                                enemies.splice(k, 1);
+                                                score++;
+                                                if (k < i) i--;
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                addParticles(b.x, b.y, '#ffffff', 4);
+                            }
+                            bullets.splice(j, 1);
+                            if (enemyRemoved) break;
+                        }
+                    }
+                    if (!enemyRemoved && i < enemies.length && enemies[i]) {
+                        const pdx = player.x - e.x;
+                        const pdy = player.y - e.y;
+                        const pdist = Math.sqrt(pdx * pdx + pdy * pdy);
+                        if (pdist < player.radius + e.radius) {
+                            if (!gameOver) {
+                                const damage = e.isElite ? 20 : 12;
+                                if (playerShield > 0) {
+                                    const shieldAbsorb = Math.min(playerShield, damage);
+                                    playerShield -= shieldAbsorb;
+                                    const remainingDamage = damage - shieldAbsorb;
+                                    if (remainingDamage > 0) playerHealth -= remainingDamage;
+                                } else {
+                                    playerHealth -= damage;
+                                }
+                                if (playerHealth <= 0) {
+                                    playerHealth = 0;
+                                    gameOver = true;
+                                }
+                                updateUI();
+                                addParticles(e.x, e.y, '#ff9800', 8);
+                                screenShake = 4;
+                                scannedEnemies.delete(e.id);
+                                enemies.splice(i, 1);
+                            }
+                        }
+                    }
+                }
+            }
+
+            function updateCrates() {
+                const now = Date.now();
+                for (let i = crates.length - 1; i >= 0; i--) {
+                    if (now - crates[i].spawnTime > crates[i].lifetime) {
+                        addParticles(crates[i].x, crates[i].y, '#888888', 6);
+                        scannedCrates.delete(crates[i]);
+                        crates.splice(i, 1);
+                    }
+                }
+            }
+
+            function updateParticles() {
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.life--;
+                    if (p.life <= 0) particles.splice(i, 1);
+                }
+            }
+
+            function updateTimers() {
+                if (rapidFireTimer > 0) rapidFireTimer--;
+                if (screenShake > 0) {
+                    screenShake *= 0.85;
+                    if (screenShake < 0.2) screenShake = 0;
+                }
+                // 扫描计时器
+                if (scanTimer > 0) {
+                    scanTimer--;
+                    if (scanTimer <= 0) {
+                        scanActive = false;
+                        scannedEnemies.clear();
+                        scannedCrates.clear();
+                    }
+                }
+                if (scanCooldownRemaining > 0) {
+                    scanCooldownRemaining--;
+                    updateUI();
+                }
+                // 扫描脉冲动画
+                if (scanPulseRadius < SCAN_RADIUS) {
+                    scanPulseRadius += 8;
+                    scanPulseAlpha -= 0.03;
+                }
+            }
+
+            // ========== 渲染 ==========
+            function draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                let shakeX = 0,
+                    shakeY = 0;
+                if (screenShake > 0) {
+                    shakeX = (Math.random() - 0.5) * screenShake * 2;
+                    shakeY = (Math.random() - 0.5) * screenShake * 2;
+                }
+                ctx.save();
+                ctx.translate(shakeX, shakeY);
+
+                // 地面网格
+                ctx.strokeStyle = '#2a3d20';
+                ctx.lineWidth = 0.8;
+                for (let i = 0; i < canvas.width; i += 50) {
+                    ctx.beginPath();
+                    ctx.moveTo(i, 0);
+                    ctx.lineTo(i, canvas.height);
+                    ctx.stroke();
+                }
+                for (let j = 0; j < canvas.height; j += 50) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, j);
+                    ctx.lineTo(canvas.width, j);
+                    ctx.stroke();
+                }
+
+                // 🆕 扫描脉冲圆
+                if (scanPulseRadius > 0 && scanPulseAlpha > 0.02) {
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, scanPulseRadius, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(0, 188, 212, ${scanPulseAlpha})`;
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([10, 6]);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+
+                // 🆕 扫描范围指示（冷却完毕时显示）
+                if (scanCooldownRemaining <= 0 && !scanActive) {
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, SCAN_RADIUS, 0, Math.PI * 2);
+                    ctx.strokeStyle = 'rgba(0, 188, 212, 0.15)';
+                    ctx.lineWidth = 1;
+                    ctx.setLineDash([4, 8]);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+
+                // 地面随机装饰
+                ctx.fillStyle = '#1a2810';
+                const seed = 42;
+                for (let i = 0; i < 30; i++) {
+                    const sx = ((i * 137 + seed) % canvas.width);
+                    const sy = ((i * 251 + seed * 3) % canvas.height);
+                    ctx.beginPath();
+                    ctx.arc(sx, sy, 3 + (i % 4), 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // --- 绘制物资容器 ---
+                for (const c of crates) {
+                    const data = c.data;
+                    const bobY = Math.sin(Date.now() / 600 + c.bobOffset) * 4;
+                    const drawY = c.y + bobY;
+                    const isScanned = scannedCrates.has(c);
+
+                    // 🆕 被扫描标记的容器额外高亮
+                    if (isScanned) {
+                        ctx.beginPath();
+                        ctx.arc(c.x, drawY, data.radius * 2.2, 0, Math.PI * 2);
+                        ctx.strokeStyle = '#00bcd4';
+                        ctx.lineWidth = 3;
+                        ctx.setLineDash([2, 4]);
+                        const pulse = 0.6 + Math.sin(Date.now() / 150) * 0.4;
+                        ctx.globalAlpha = pulse;
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                        ctx.globalAlpha = 1;
+                    }
+
+                    const glowGrad = ctx.createRadialGradient(c.x, drawY, data.radius * 0.5, c.x, drawY, data.radius * 1.8);
+                    glowGrad.addColorStop(0, isScanned ? '#00bcd4' : data.glowColor);
+                    glowGrad.addColorStop(0.6, (isScanned ? '#00bcd4' : data.glowColor) + '44');
+                    glowGrad.addColorStop(1, 'transparent');
+                    ctx.beginPath();
+                    ctx.arc(c.x, drawY, data.radius * 1.8, 0, Math.PI * 2);
+                    ctx.fillStyle = glowGrad;
+                    ctx.fill();
+
+                    const size = data.radius * 1.3;
+                    ctx.save();
+                    ctx.translate(c.x, drawY);
+                    ctx.fillStyle = '#1a1a1a';
+                    ctx.strokeStyle = isScanned ? '#00bcd4' : data.color;
+                    ctx.lineWidth = 2.5;
+                    ctx.beginPath();
+                    ctx.roundRect(-size, -size, size * 2, size * 2, 5);
+                    ctx.fill();
+                    ctx.stroke();
+                    ctx.fillStyle = isScanned ? '#00bcd4' : data.color;
+                    ctx.font = `${size * 1.2}px Arial`;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(data.icon, 0, 0);
+                    ctx.strokeStyle = isScanned ? '#00bcd4' : data.glowColor;
+                    ctx.lineWidth = 1;
+                    ctx.beginPath();
+                    ctx.roundRect(-size - 2, -size - 2, (size + 2) * 2, (size + 2) * 2, 6);
+                    ctx.stroke();
+                    ctx.restore();
+
+                    const remainingRatio = 1 - (Date.now() - c.spawnTime) / c.lifetime;
+                    ctx.beginPath();
+                    ctx.arc(c.x, drawY - data.radius - 8, 5, 0, Math.PI * 2);
+                    ctx.fillStyle = '#00000088';
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(c.x, drawY - data.radius - 8, 4, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * remainingRatio);
+                    ctx.strokeStyle = remainingRatio < 0.25 ? '#ff5252' : '#ffffff';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                }
+
+                // --- 子弹 ---
+                for (const b of bullets) {
+                    if (b.trail.length > 1) {
+                        for (let t = 1; t < b.trail.length; t++) {
+                            const alpha = t / b.trail.length * 0.6;
+                            ctx.beginPath();
+                            ctx.moveTo(b.trail[t - 1].x, b.trail[t - 1].y);
+                            ctx.lineTo(b.trail[t].x, b.trail[t].y);
+                            ctx.strokeStyle = b.color + Math.floor(alpha * 255).toString(16).padStart(2, '0');
+                            ctx.lineWidth = b.explosive ? 3 : 2;
+                            ctx.stroke();
+                        }
+                    }
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = b.color;
+                    ctx.shadowColor = b.explosive ? '#ff5252' : '#ffeb3b';
+                    ctx.shadowBlur = b.explosive ? 10 : 6;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                }
+
+                // --- 敌人 ---
+                for (const e of enemies) {
+                    const isScanned = scannedEnemies.has(e.id);
+
+                    // 🆕 被扫描标记的敌人高亮描边
+                    if (isScanned) {
+                        ctx.beginPath();
+                        ctx.arc(e.x, e.y, e.radius + 8, 0, Math.PI * 2);
+                        const pulse = 0.5 + Math.sin(Date.now() / 120) * 0.5;
+                        ctx.strokeStyle = `rgba(0, 188, 212, ${0.4 + pulse * 0.6})`;
+                        ctx.lineWidth = 4;
+                        ctx.setLineDash([2, 5]);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                        // 小三角标记
+                        ctx.fillStyle = '#00bcd4';
+                        ctx.beginPath();
+                        ctx.moveTo(e.x, e.y - e.radius - 14);
+                        ctx.lineTo(e.x - 7, e.y - e.radius - 22);
+                        ctx.lineTo(e.x + 7, e.y - e.radius - 22);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+
+                    ctx.beginPath();
+                    ctx.arc(e.x, e.y, e.radius, 0, Math.PI * 2);
+                    ctx.fillStyle = e.color;
+                    ctx.shadowColor = e.isElite ? '#ff1744' : '#e53935';
+                    ctx.shadowBlur = e.isElite ? 12 : 7;
+                    ctx.fill();
+                    ctx.shadowBlur = 0;
+                    if (e.isElite) {
+                        ctx.beginPath();
+                        ctx.arc(e.x, e.y, e.radius + 3, 0, Math.PI * 2);
+                        ctx.strokeStyle = '#ff8a80';
+                        ctx.lineWidth = 2;
+                        ctx.setLineDash([4, 3]);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                    }
+                    const angle = Math.atan2(player.y - e.y, player.x - e.x);
+                    const eyeX = e.x + Math.cos(angle) * e.radius * 0.45;
+                    const eyeY = e.y + Math.sin(angle) * e.radius * 0.45;
+                    ctx.beginPath();
+                    ctx.arc(eyeX, eyeY, e.radius * 0.3, 0, Math.PI * 2);
+                    ctx.fillStyle = '#fff';
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(eyeX + Math.cos(angle) * 2, eyeY + Math.sin(angle) * 2, e.radius * 0.15, 0, Math.PI * 2);
+                    ctx.fillStyle = '#000';
+                    ctx.fill();
+                }
+
+                // --- 玩家 ---
+                ctx.save();
+                if (playerHealth < 30 && Math.floor(Date.now() / 180) % 2 === 0) ctx.globalAlpha = 0.55;
+                if (playerShield > 0) {
+                    const shieldAlpha = playerShield / playerMaxShield;
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, player.radius + 8, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(100, 180, 255, ${0.3 + shieldAlpha * 0.6})`;
+                    ctx.lineWidth = 3;
+                    ctx.setLineDash([6, 3]);
+                    ctx.stroke();
+                    ctx.setLineDash([]);
+                }
+                if (rapidFireTimer > 0) {
+                    const rapidAlpha = rapidFireTimer / RAPID_FIRE_DURATION;
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, player.radius + 5, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(255, 152, 0, ${0.4 + rapidAlpha * 0.5})`;
+                    ctx.lineWidth = 4;
+                    ctx.stroke();
+                }
+                // 扫描激活时玩家周围光环
+                if (scanActive) {
+                    const scanPulse = 0.3 + Math.sin(Date.now() / 200) * 0.3;
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, player.radius + 12, 0, Math.PI * 2);
+                    ctx.strokeStyle = `rgba(0, 188, 212, ${scanPulse})`;
+                    ctx.lineWidth = 5;
+                    ctx.stroke();
+                }
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+                const playerGrad = ctx.createRadialGradient(player.x - 4, player.y - 4, player.radius * 0.2, player.x,
+                    player.y, player.radius);
+                playerGrad.addColorStop(0, '#81c784');
+                playerGrad.addColorStop(1, '#2e7d32');
+                ctx.fillStyle = playerGrad;
+                ctx.shadowColor = '#4caf50';
+                ctx.shadowBlur = 14;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+                const aimAngle = Math.atan2(mouseY - player.y, mouseX - player.x);
+                const gunTipX = player.x + Math.cos(aimAngle) * (player.radius + 10);
+                const gunTipY = player.y + Math.sin(aimAngle) * (player.radius + 10);
+                ctx.beginPath();
+                ctx.moveTo(player.x + Math.cos(aimAngle) * player.radius * 0.4, player.y + Math.sin(aimAngle) * player
+                    .radius * 0.4);
+                ctx.lineTo(gunTipX, gunTipY);
+                ctx.strokeStyle = '#1b1b1b';
+                ctx.lineWidth = 5;
+                ctx.lineCap = 'round';
+                ctx.stroke();
+                ctx.lineCap = 'butt';
+                ctx.beginPath();
+                ctx.arc(gunTipX, gunTipY, 5, 0, Math.PI * 2);
+                ctx.fillStyle = explosiveRounds > 0 ? '#ff5252' : '#ff5722';
+                ctx.fill();
+                ctx.restore();
+
+                // --- 粒子 ---
+                for (const p of particles) {
+                    const alpha = p.life / 28;
+                    ctx.globalAlpha = Math.min(1, alpha);
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+                    ctx.fillStyle = p.color;
+                    ctx.fill();
+                }
+                ctx.globalAlpha = 1;
+
+                // --- 状态指示器 ---
+                let indicatorX = 20;
+                if (rapidFireTimer > 0) {
+                    ctx.fillStyle = '#ff9800';
+                    ctx.font = '14px Arial';
+                    ctx.fillText(`🔫 双倍射速 ${Math.ceil(rapidFireTimer / 60)}s`, indicatorX, 30);
+                    indicatorX += 150;
+                }
+                if (explosiveRounds > 0) {
+                    ctx.fillStyle = '#f44336';
+                    ctx.font = '14px Arial';
+                    ctx.fillText(`💣 高爆弹 x${explosiveRounds}`, indicatorX, 30);
+                    indicatorX += 130;
+                }
+                if (scanActive) {
+                    ctx.fillStyle = '#00bcd4';
+                    ctx.font = '14px Arial';
+                    ctx.fillText(`📡 索敌扫描中 ${Math.ceil(scanTimer / 60)}s  |  已标记 ${scannedEnemies.size}敌 ${scannedCrates.size}箱`,
+                        indicatorX, 30);
+                }
+
+                ctx.restore();
+
+                if (gameOver) {
+                    ctx.fillStyle = 'rgba(0, 0, 0, 0.75)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    ctx.font = 'bold 40px "Courier New", "PingFang SC"';
+                    ctx.fillStyle = '#ef5350';
+                    ctx.textAlign = 'center';
+                    ctx.fillText('💀 任务失败', canvas.width / 2, canvas.height / 2 - 30);
+                    ctx.font = '18px "PingFang SC"';
+                    ctx.fillStyle = '#ccc';
+                    ctx.fillText(`击杀: ${score}  |  拾取容器: ${cratePickups}`, canvas.width / 2, canvas.height / 2 + 25);
+                    ctx.fillText('点击「重新部署」重返战场', canvas.width / 2, canvas.height / 2 + 55);
+                }
+            }
+
+            function gameLoop() {
+                if (!gameOver && !gamePaused) {
+                    movePlayer();
+                    if (mouseDown) shoot();
+                    checkPlayerCrateCollision();
+                    updateBullets();
+                    updateEnemies();
+                    updateCrates();
+                    updateParticles();
+                    updateTimers();
+                }
+                draw();
+                requestAnimationFrame(gameLoop);
+            }
+
+            function restartGame() {
+                gameOver = false;
+                player.x = 430;
+                player.y = 270;
+                playerHealth = playerMaxHealth;
+                playerShield = 0;
+                score = 0;
+                cratePickups = 0;
+                rapidFireTimer = 0;
+                explosiveRounds = 0;
+                screenShake = 0;
+                scanActive = false;
+                scanTimer = 0;
+                scanCooldownRemaining = 0;
+                scanPulseRadius = 0;
+                scanPulseAlpha = 0;
+                scannedEnemies.clear();
+                scannedCrates.clear();
+                bullets = [];
+                enemies = [];
+                crates = [];
+                particles = [];
+                lastShotTime = 0;
+                updateUI();
+            }
+
+            window.addEventListener('keydown', (e) => {
+                if (e.key in keys) {
+                    keys[e.key] = true;
+                    e.preventDefault();
+                }
+                if (e.key === 'e' || e.key === 'E') {
+                    manualPickup();
+                    e.preventDefault();
+                }
+                if (e.key === 'q' || e.key === 'Q') {
+                    activateScan();
+                    e.preventDefault();
+                }
+            });
+            window.addEventListener('keyup', (e) => {
+                if (e.key in keys) {
+                    keys[e.key] = false;
+                    e.preventDefault();
+                }
+            });
+            canvas.addEventListener('mousemove', (e) => {
+                const rect = canvas.getBoundingClientRect();
+                mouseX = e.clientX - rect.left;
+                mouseY = e.clientY - rect.top;
+            });
+            canvas.addEventListener('mousedown', (e) => {
+                if (e.button === 0) { mouseDown = true;
+                    e.preventDefault(); }
+            });
+            canvas.addEventListener('mouseup', (e) => {
+                if (e.button === 0) { mouseDown = false; }
+            });
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+            restartBtn.addEventListener('click', restartGame);
+
+            setInterval(() => {
+                if (!gameOver && enemies.length < 10) spawnEnemy();
+            }, 1400);
+            setInterval(() => {
+                if (!gameOver && crates.length < 4) spawnCrate();
+            }, 5000);
+
+            updateUI();
+            gameLoop();
+            for (let i = 0; i < 3; i++) spawnEnemy();
+            spawnCrate();
+            spawnCrate();
+        })();
+    </script>
+</body>
+</html>
